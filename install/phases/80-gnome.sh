@@ -193,5 +193,38 @@ else
   warn "no gnome-terminal-profiles.dconf in your dotfiles — skipping terminal profile"
 fi
 
+# ===========================================================================
+# 6. GNOME Remote Desktop (RDP, user session) — localhost + SSH tunnel use
+# ===========================================================================
+if [ "${OHMAGUB_ENABLE_RDP:-0}" = "1" ] && is_desktop; then
+  log "Remote Desktop (RDP)"
+  apt_install gnome-remote-desktop openssl
+  rdp_dir="$HOME/.local/share/gnome-remote-desktop/certificates"
+  mkdir -p "$rdp_dir"
+  if [ ! -f "$rdp_dir/rdp-tls.crt" ] || [ ! -f "$rdp_dir/rdp-tls.key" ]; then
+    step "generating self-signed RDP TLS cert (10y)"
+    (umask 077; openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=$(hostname)-rdp" \
+      -keyout "$rdp_dir/rdp-tls.key" -out "$rdp_dir/rdp-tls.crt" >/dev/null 2>&1) \
+      || warn "RDP: openssl cert generation failed"
+    chmod 600 "$rdp_dir/rdp-tls.key" 2>/dev/null || true
+  fi
+  if [ -z "${OHMAGUB_RDP_USER:-}" ] || [ -z "${OHMAGUB_RDP_PASSWORD:-}" ]; then
+    warn "RDP: set OHMAGUB_RDP_USER and OHMAGUB_RDP_PASSWORD in config.local.sh and rerun this phase — RDP left disabled"
+  elif ! has grdctl; then
+    warn "RDP: grdctl not found"
+  elif grdctl rdp set-tls-cert "$rdp_dir/rdp-tls.crt" \
+    && grdctl rdp set-tls-key "$rdp_dir/rdp-tls.key" \
+    && grdctl rdp set-credentials "$OHMAGUB_RDP_USER" "$OHMAGUB_RDP_PASSWORD" \
+    && grdctl rdp disable-view-only \
+    && grdctl rdp enable \
+    && systemctl --user enable --now gnome-remote-desktop.service; then
+    ok "RDP enabled on :3389 (user $OHMAGUB_RDP_USER)"
+    step "tunnel in with: ssh -L 3389:localhost:3389 $(hostname)   then RDP to localhost:3389"
+    warn "gnome-remote-desktop listens on ALL interfaces — firewall 3389 yourself (ohmagub does not)"
+  else
+    warn "RDP: grdctl/systemctl failed (needs a running GNOME session with a keyring; run this phase from a desktop login)"
+  fi
+fi
+
 ok "Phase gnome complete"
 echo "${_c_dim}   LOG OUT and back in to activate extensions, workspace assignments, and keybindings.${_c_reset}"

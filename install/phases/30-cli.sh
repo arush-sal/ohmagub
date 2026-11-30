@@ -54,6 +54,17 @@ EOF
   ok "bin config -> ~/.bin/config.json (default_path ~/go/bin)"
 fi
 
+# Reinstall every binary listed in the config (restored from dotfiles by phase
+# 20) so the toolset is reproducible. bin reads its GitHub token from
+# GITHUB_AUTH_TOKEN; each listed tool costs API calls.
+if has bin && [ "$(jq '.bins | length' "$HOME/.bin/config.json" 2>/dev/null || echo 0)" -gt 0 ]; then
+  tok="${GITHUB_AUTH_TOKEN:-${GITHUB_TOKEN:-${GH_TOKEN:-}}}"
+  if [ -n "$tok" ]; then export GITHUB_AUTH_TOKEN="$tok"
+  else step "no GitHub token: ~30 API calls may hit the 60/hour limit; export GITHUB_TOKEN and rerun 'ohmagub phase 30-cli'"; fi
+  step "bin ensure"
+  bin ensure </dev/null >/dev/null 2>&1 && ok "bin tools ensured" || warn "bin ensure failed (rate limit? rerun with a token)"
+fi
+
 # --- tmux: gpakosz/.tmux (oh-my-tmux) base + your arush overlay -------------
 apt_install tmux
 if [ ! -d "$HOME/.tmux/.git" ]; then

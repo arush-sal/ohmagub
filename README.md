@@ -41,12 +41,12 @@ ohmagub update             # git pull + re-run all
 | 00 | `preflight` | OS check (24.04+), apt components, base pkgs + `yq`, locale, timezone, GRUB, root red-prompt, links the `ohmagub` CLI |
 | 10 | `shell` | zsh + oh-my-zsh + zsh-autosuggestions + fzf(junegunn), sets login shell |
 | 20 | `dotfiles` | clone `arush-sal/dotfiles` → `~/Documents/dotfiles` (HTTPS→SSH remote), rsync home-mirror files, `insteadOf` rewrite |
-| 30 | `cli` | `bin` (→ `~/go/bin`), tmux (gpakosz + your overlay), ripgrep, yt-dlp |
-| 40 | `languages` | Go (longsleep PPA), Node (nvm), Python (system python3) |
-| 50 | `dev` | Docker (get.docker.com), k8s (kubectl/helm/kubectx/kubens/k9s/kind, bin>apt>direct), gh + extensions, gcloud, Codex + Claude Code CLIs |
+| 30 | `cli` | `bin` (→ `~/go/bin`, `bin ensure` reinstalls everything in `~/.bin/config.json`), tmux (gpakosz + your overlay), ripgrep, yt-dlp |
+| 40 | `languages` | Go (longsleep PPA), Node (nvm), Python (system python3), uv/uvx, bun, `uv tool` CLIs (pre-commit) |
+| 50 | `dev` | Docker (get.docker.com), k8s (kubectl/helm/kubectx/kubens/k9s/kind, bin>apt>direct), gh + extensions, gcloud, AWS CLI v2, terraform, rtk, Codex (npm) + Claude Code (native installer) |
 | 60 | `editors` | vim-gtk3 + Vundle (`:PluginInstall`, `:GoInstallBinaries`) incl. root; VS Code (bare) |
-| 70 | `apps` | Chrome, Slack (snap), VLC, Deluge, tilda, GPaste, LocalSend, Obsidian, GNOME Tweaks, Tailscale + fonts |
-| 80 | `gnome` | dark mode, 9 static workspaces, per-workspace app assignment, dock favourites, login autostart, omakub extensions, `Super+1..9` keybindings, your terminal dconf |
+| 70 | `apps` | Chrome, Slack (snap), VLC, Deluge, tilda, GPaste, LocalSend, Obsidian, GNOME Tweaks, Tailscale, Claude Desktop, Telegram (snap), Wireshark, chiaki-ng + fonts |
+| 80 | `gnome` | dark mode, 9 static workspaces, per-workspace app assignment, dock favourites, login autostart, omakub extensions + tailscale-gnome, `Super+1..9` keybindings, your terminal dconf, GNOME Remote Desktop (RDP) |
 | — | `keys` | **optional/interactive** — import SSH/GPG keys from your gists (`ohmagub phase keys`) |
 
 ---
@@ -75,6 +75,23 @@ One file. Highlights: `OHMAGUB_WORKSPACES`, `OHMAGUB_WORKSPACE_APPS` (the WS→a
 map), `OHMAGUB_GNOME_EXTENSIONS`, `OHMAGUB_DESKTOP_APPS`, `OHMAGUB_K8S_TOOLS`,
 `OHMAGUB_GH_EXTENSIONS`, `OHMAGUB_NODE_VERSION`, `OHMAGUB_INSTALL_*` flags,
 `OHMAGUB_DOTFILES_EXCLUDE`. Machine-local, un-committed overrides → `config.local.sh`.
+
+Secrets belong in `config.local.sh` too, e.g. RDP credentials and a GitHub
+token (lifts the 60/hour API limit that `bin ensure` can hit):
+
+```bash
+OHMAGUB_RDP_USER=salil        # plain vars, not exported: keeps the password out of child envs
+OHMAGUB_RDP_PASSWORD='...'
+export GITHUB_TOKEN='...'
+```
+
+RDP is meant for localhost + SSH tunnel: `ssh -L 3389:localhost:3389 <host>`,
+then connect to `localhost:3389`. gnome-remote-desktop listens on all
+interfaces; firewalling port 3389 is outside ohmagub.
+
+`bin`-managed tools (gopls, golangci-lint, lazygit, trivy, ...) are reproduced
+from `~/.bin/config.json`: commit that file to your dotfiles repo as
+`.bin/config.json` and phase 20 restores it before phase 30 runs `bin ensure`.
 
 ---
 

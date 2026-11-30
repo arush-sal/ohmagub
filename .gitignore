@@ -20,3 +20,6 @@ Thumbs.db
 # Editor
 .idea/
 *.swp
+
+# git worktrees
+.worktrees/

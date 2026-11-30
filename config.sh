@@ -26,18 +26,26 @@ export OHMAGUB_SHELL="${OHMAGUB_SHELL:-zsh}"
 OHMAGUB_EXTRA_APT=(
   ffmpeg lm-sensors xsel cifs-utils arandr pm-utils
   mailutils postfix landscape-common xserver-xorg-input-synaptics
+  nmap
 )
 
 # --- languages (phase 40) ---------------------------------------------------
 export OHMAGUB_NODE_VERSION="${OHMAGUB_NODE_VERSION:-lts/*}"   # nvm version spec
 # Go: installed from the longsleep/golang-backports PPA (GOPATH = ~/go).
-# Python: system python3 + pip (no version manager).
+# Python: system python3 + pip (no version manager), plus uv/uvx (astral.sh).
+export OHMAGUB_INSTALL_UV=1             # uv + uvx -> ~/.local/bin
+export OHMAGUB_INSTALL_BUN=1            # bun -> ~/.bun
+# Python CLIs installed with `uv tool install` (isolated, on PATH via ~/.local/bin).
+OHMAGUB_UV_TOOLS=( pre-commit )
 
 # --- dev + AI CLIs (phase 50) ----------------------------------------------
 export OHMAGUB_INSTALL_DOCKER=1
 export OHMAGUB_INSTALL_GCLOUD=1
 export OHMAGUB_INSTALL_CODEX=1          # OpenAI Codex CLI (npm global)
-export OHMAGUB_INSTALL_CLAUDE_CODE=1    # Anthropic Claude Code CLI (npm global)
+export OHMAGUB_INSTALL_CLAUDE_CODE=1    # Anthropic Claude Code CLI (native installer -> ~/.local/bin)
+export OHMAGUB_INSTALL_AWS=1            # AWS CLI v2 (official installer -> /usr/local/bin/aws)
+export OHMAGUB_INSTALL_TERRAFORM=1      # terraform (HashiCorp apt repo)
+export OHMAGUB_INSTALL_RTK=1            # rtk (rtk-ai/rtk release -> /usr/local/bin/rtk)
 
 # Let `bin` prompt you to pick a release asset (only when a TTY is present).
 # 1 = interactive picker; 0 = auto-select silently then fall back. Interactive
@@ -59,7 +67,10 @@ OHMAGUB_GH_EXTENSIONS=(
 )
 
 # --- desktop apps (phase 70) ------------------------------------------------
-OHMAGUB_DESKTOP_APPS=( chrome slack vlc deluge tilda gpaste localsend obsidian gnome-tweaks tailscale )
+OHMAGUB_DESKTOP_APPS=(
+  chrome slack vlc deluge tilda gpaste localsend obsidian gnome-tweaks tailscale
+  claude-desktop telegram wireshark chiaki-ng
+)
 
 # --- GNOME / tiling / workspaces (phase 80) --------------------------------
 export OHMAGUB_INSTALL_DESKTOP=1
@@ -75,6 +86,7 @@ OHMAGUB_GNOME_EXTENSIONS=(
   "blur-my-shell@aunetx"                       # blur (cosmetic)
   "undecorate@sun.wxg@gmail.com"               # remove title bars
   "tophat@fflewddur.github.io"                 # system monitor in top bar
+  "tailscale-gnome@diskmth.fr"                 # Tailscale status/toggle in top bar
 )
 
 # Extensions that come from apt (not EGO), so they only need enabling.
@@ -116,6 +128,13 @@ OHMAGUB_AUTOSTART_APPS=(
   "google-chrome.desktop"
   "slack_slack.desktop"
 )
+
+# GNOME Remote Desktop (RDP, user session). Meant for localhost + SSH tunnel
+# (ssh -L 3389:localhost:3389 host). Credentials are secrets: set them in
+# config.local.sh; without them phase 80 only prepares TLS + leaves RDP off.
+export OHMAGUB_ENABLE_RDP="${OHMAGUB_ENABLE_RDP:-1}"
+OHMAGUB_RDP_USER="${OHMAGUB_RDP_USER:-}"
+OHMAGUB_RDP_PASSWORD="${OHMAGUB_RDP_PASSWORD:-}"
 
 # --- local overrides --------------------------------------------------------
 if [ -f "$OHMAGUB_PATH/config.local.sh" ]; then

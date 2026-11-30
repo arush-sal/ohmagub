@@ -30,6 +30,9 @@ if has gsettings; then
   gsettings reset org.gnome.shell.keybindings toggle-message-tray >/dev/null 2>&1 || true
 fi
 
+# Undo RDP enable (keeps cert/package).
+has grdctl && { grdctl rdp disable >/dev/null 2>&1 || true; }
+
 # Remove the autostart entries ohmagub copied in.
 for app in "${OHMAGUB_AUTOSTART_APPS[@]}"; do rm -f "$HOME/.config/autostart/$app"; done
 ok "removed ohmagub autostart entries"

@@ -43,6 +43,36 @@ else
   warn "nvm not available — skipping Node"
 fi
 
+# --- uv / bun / uv tools ----------------------------------------------------
+# PATH for ~/.local/bin and ~/.bun/bin comes from the dotfiles; installers must
+# not edit shell rc files (UV_NO_MODIFY_PATH; SHELL=/bin/sh makes bun's script
+# hit its `*)` branch, which only prints a hint).
+export PATH="$HOME/.local/bin:$PATH"
+if [ "${OHMAGUB_INSTALL_UV:-1}" = "1" ]; then
+  if [ ! -x "$HOME/.local/bin/uv" ]; then
+    step "installing uv"
+    curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 && ok "uv installed" || warn "uv install failed"
+  else
+    ok "uv present"
+  fi
+  if has uv; then
+    for t in "${OHMAGUB_UV_TOOLS[@]}"; do
+      # uv tool puts entry points in ~/.local/bin (piping `uv tool list` into
+      # grep -q would SIGPIPE under pipefail and misreport "missing").
+      if [ -x "$HOME/.local/bin/$t" ]; then ok "uv tool $t present"
+      else step "uv tool install $t"; uv tool install "$t" >/dev/null 2>&1 || warn "uv tool $t failed"; fi
+    done
+  fi
+fi
+if [ "${OHMAGUB_INSTALL_BUN:-1}" = "1" ]; then
+  if [ ! -x "$HOME/.bun/bin/bun" ]; then
+    step "installing bun"
+    curl -fsSL https://bun.sh/install | SHELL=/bin/sh bash >/dev/null 2>&1 && ok "bun installed" || warn "bun install failed (needs unzip)"
+  else
+    ok "bun present"
+  fi
+fi
+
 # --- Python (system) --------------------------------------------------------
 apt_install python3 python3-pip python3-venv python-is-python3
 ok "Python ready ($(python3 --version 2>/dev/null))"

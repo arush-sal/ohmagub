@@ -91,6 +91,85 @@ install_app() {
         install_release_deb obsidianmd/obsidian-releases "_$(gh_arch)\.deb$" Obsidian "obsidian_%V_$(gh_arch).deb"
       else ok "obsidian present"; fi
       ;;
+    claude-desktop)
+      if ! is_installed claude-desktop; then
+        step "Claude Desktop"
+        # Official apt repo (amd64+arm64). Key is ASCII-armored; apt reads .asc directly.
+        if sudo curl -fsSL -o /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc; then
+          echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
+            | sudo tee /etc/apt/sources.list.d/claude-desktop.list >/dev/null
+          apt_dirty
+          apt_install claude-desktop || warn "claude-desktop apt install failed"
+        else
+          warn "claude-desktop: could not fetch the repo key"
+        fi
+      else ok "claude-desktop present"; fi
+      ;;
+    telegram)
+      if snap list telegram-desktop >/dev/null 2>&1; then
+        ok "telegram present"
+      elif has snap; then
+        step "Telegram (snap)"
+        sudo snap wait system seed.loaded 2>/dev/null || true
+        if sudo snap install telegram-desktop; then
+          ok "telegram installed"
+        else
+          warn "telegram snap failed (see error above) — retry later with: sudo snap install telegram-desktop"
+        fi
+      else
+        warn "snapd not available — skipping telegram"
+      fi
+      ;;
+    wireshark)
+      # Preseed first, else debconf prompts about non-root capture.
+      debconf_preseed "wireshark-common wireshark-common/install-setuid boolean true"
+      apt_install wireshark
+      case " $(id -nG) " in *" wireshark "*) ;; *) if getent group wireshark >/dev/null; then
+        sudo usermod -aG wireshark "$(whoami)"
+        warn "added $(whoami) to the wireshark group — log out/in before capturing as non-root"
+      fi ;; esac
+      ok "wireshark"
+      ;;
+    chiaki-ng)
+      # Extracted AppImage (no FUSE needed) + wrapper preferring bundled libs.
+      chiaki_dir="$HOME/Applications/chiaki-ng"
+      if [ -x "$chiaki_dir/squashfs-root/AppRun" ]; then
+        ok "chiaki-ng present"
+      elif [ "$(uname -m)" != "x86_64" ]; then
+        warn "chiaki-ng: AppImage install is x86_64 only (this is $(uname -m))"
+      else
+        step "chiaki-ng (AppImage)"
+        chiaki_url=""
+        # Skip weekly-canary-* tags; probe each release tag for the asset.
+        for tag in $(gh_release_tags streetpea/chiaki-ng | grep '^v' || true); do
+          cand="https://github.com/streetpea/chiaki-ng/releases/download/$tag/chiaki-ng.AppImage_x86_64"
+          curl -fsIL -o /dev/null "$cand" 2>/dev/null && { chiaki_url="$cand"; break; }
+        done
+        mkdir -p "$chiaki_dir" "$HOME/.local/bin"
+        if [ -z "$chiaki_url" ]; then
+          warn "chiaki-ng: no release with an x86_64 AppImage found"
+        elif ! fetch "$chiaki_url" "$chiaki_dir/chiaki-ng.AppImage"; then
+          warn "chiaki-ng: download failed"
+        else
+          chmod +x "$chiaki_dir/chiaki-ng.AppImage"
+          if (cd "$chiaki_dir" && ./chiaki-ng.AppImage --appimage-extract >/dev/null); then
+            cat > "$HOME/.local/bin/chiaki-ng" <<'WRAP'
+#!/bin/sh
+# chiaki-ng (extracted AppImage). Prefer the bundled libs: on Ubuntu 26.04
+# the system libSDL3 3.4.2 needs libxkbcommon >= 1.10, but the bundled (older)
+# libxkbcommon wins, so SDL3 fails to load ("Failed loading SDL3 library").
+R="$HOME/Applications/chiaki-ng/squashfs-root"
+export LD_LIBRARY_PATH="$R/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$R/AppRun" "$@"
+WRAP
+            chmod +x "$HOME/.local/bin/chiaki-ng"
+            ok "chiaki-ng installed -> ~/.local/bin/chiaki-ng"
+          else
+            warn "chiaki-ng: AppImage extraction failed"
+          fi
+        fi
+      fi
+      ;;
     *) warn "no installer for app '$1'" ;;
   esac
 }
