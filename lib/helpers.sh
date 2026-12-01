@@ -160,6 +160,42 @@ install_release_deb() {
   fi
 }
 
+# Install a pipx app and make sure its command actually runs. A pipx home
+# restored from another Ubuntu release can't be fixed in place: its venvs (and
+# shared/ venv) point at a python this release lacks, and an older pipx refuses
+# its newer metadata, so `pipx install --force` fails too. Then move the dead
+# venv -- or the whole pipx home when shared/ is dead -- aside, drop launchers
+# that pointed into it, and install fresh. Never deletes the old venvs.
+pipx_ensure() { # pipx_ensure <package> <command>
+  local pkg="$1" cmd="$2" out aside home bindir
+  has pipx || { fail "pipx not found (needed for $pkg)"; return 1; }
+  # Ask pipx where it lives (legacy ~/.local/pipx, XDG_DATA_HOME); fall back
+  # to its defaults.
+  home="${PIPX_HOME:-$(pipx environment --value PIPX_HOME 2>/dev/null || true)}"
+  bindir="${PIPX_BIN_DIR:-$(pipx environment --value PIPX_BIN_DIR 2>/dev/null || true)}"
+  : "${home:=$HOME/.local/share/pipx}" "${bindir:=$HOME/.local/bin}"
+  "$bindir/$cmd" --version >/dev/null 2>&1 && return 0
+  pipx install "$pkg" >/dev/null 2>&1 || pipx install --force "$pkg" >/dev/null 2>&1 || true
+  "$bindir/$cmd" --version >/dev/null 2>&1 && return 0
+  aside="$home.broken-$(date +%Y%m%d%H%M%S)"
+  if [ -L "$home/shared/bin/python" ] && [ ! -e "$home/shared/bin/python" ]; then
+    mv "$home" "$aside" || { fail "cannot move dead pipx home $home aside"; return 1; }
+    warn "pipx home had a dead python (restored from another release): moved to $aside; reinstall its other apps: $(ls "$aside/venvs" 2>/dev/null | grep -vx "$pkg" | tr '\n' ' ')"
+  elif [ -d "$home/venvs/$pkg" ]; then
+    { mkdir -p "$aside" && mv "$home/venvs/$pkg" "$aside/"; } || { fail "cannot move dead $pkg venv aside"; return 1; }
+    step "moved dead $pkg venv to $aside"
+  fi
+  # Launchers whose target is now gone (only pipx's: they point into $home).
+  find "$bindir" -maxdepth 1 -xtype l -lname "$home/*" -delete 2>/dev/null || true
+  if ! out="$(pipx install "$pkg" 2>&1)"; then
+    fail "pipx install $pkg: ${out##*$'\n'}"; return 1
+  fi
+  if ! out="$("$bindir/$cmd" --version 2>&1)"; then
+    fail "$cmd unusable after a fresh pipx install: ${out##*$'\n'}"; return 1
+  fi
+  step "$pkg reinstalled ($out)"
+}
+
 # Never block on a credential prompt during install — fail fast instead.
 export GIT_TERMINAL_PROMPT=0
 # Clone/fetch a PUBLIC repo hermetically: ignore the user's global git config so

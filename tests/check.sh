@@ -35,6 +35,7 @@ fi
 
 # 6. behavioural engine tests
 bash tests/engine_test.sh || bad "engine tests"
+bash tests/pipx_repair_test.sh || bad "pipx repair tests"
 
 [ "$fail" = 0 ] && echo "all checks passed"
 exit "$fail"

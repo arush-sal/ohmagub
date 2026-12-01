@@ -88,22 +88,14 @@ log "Extensions"
 # gnome-shell-extensions provides auto-move-windows; manager + gext to install the rest.
 apt_install gnome-shell-extensions gnome-shell-extension-manager pipx
 unset _gschemas   # invalidate gset's schema cache — auto-move-windows' schema just appeared
-pipx install gnome-extensions-cli >/dev/null 2>&1 || pipx upgrade gnome-extensions-cli >/dev/null 2>&1 || true
 export PATH="$HOME/.local/bin:$PATH"
-
-# A pipx venv restored from another machine can point at a python that doesn't
-# exist here ("bad interpreter"); pipx still calls it "already installed".
-# Probe gext, and rebuild the venv on this python if it's dead.
-gext_ok=1
-if ! out="$(gext --version 2>&1)"; then
-  step "gext unusable (${out##*$'\n'}) — reinstalling on this python"
-  pipx install --force gnome-extensions-cli >/dev/null 2>&1 || true
-  hash -r
-  if ! out="$(gext --version 2>&1)"; then
-    fail "gext unusable after reinstall: ${out##*$'\n'}"
-    gext_ok=0
-  fi
+# pipx_ensure (helpers) also repairs a pipx home restored from another release.
+gext_ok=0
+if pipx_ensure gnome-extensions-cli gext; then
+  gext_ok=1
+  pipx upgrade gnome-extensions-cli >/dev/null 2>&1 || true
 fi
+hash -r
 
 if [ "$gext_ok" = 1 ]; then
   for uuid in "${OHMAGUB_GNOME_EXTENSIONS[@]}"; do
