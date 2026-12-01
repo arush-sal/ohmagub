@@ -57,12 +57,41 @@ fi
 # Reinstall every binary listed in the config (restored from dotfiles by phase
 # 20) so the toolset is reproducible. bin reads its GitHub token from
 # GITHUB_AUTH_TOKEN; each listed tool costs API calls.
-if has bin && [ "$(jq '.bins | length' "$HOME/.bin/config.json" 2>/dev/null || echo 0)" -gt 0 ]; then
+binconf="$HOME/.bin/config.json"
+if has bin && [ "$(jq '.bins | length' "$binconf" 2>/dev/null || echo 0)" -gt 0 ]; then
   tok="${GITHUB_AUTH_TOKEN:-${GITHUB_TOKEN:-${GH_TOKEN:-}}}"
   if [ -n "$tok" ]; then export GITHUB_AUTH_TOKEN="$tok"
   else step "no GitHub token: ~30 API calls may hit the 60/hour limit; export GITHUB_TOKEN and rerun 'ohmagub phase 30-cli'"; fi
+
+  # Pin release assets (OHMAGUB_BIN_ASSETS) so bin never opens its picker.
+  for name in "${!OHMAGUB_BIN_ASSETS[@]}"; do
+    if tmpconf="$(jq --arg n "$name" --arg a "${OHMAGUB_BIN_ASSETS[$name]}" \
+        '.bins |= with_entries(if (.key | endswith("/" + $n)) then .value.selected_asset = $a else . end)' \
+        "$binconf" 2>&1)"; then
+      # Rewrite only on change, and in place: config.json may be a symlink
+      # into the dotfiles repo, and mv would silently replace the link.
+      [ "$tmpconf" = "$(jq . "$binconf")" ] || printf '%s\n' "$tmpconf" > "$binconf"
+    else
+      fail "bin config: pinning asset for $name: ${tmpconf##*$'\n'}"
+    fi
+  done
+
+  # One binary at a time: `bin ensure` (all) aborts on its first error and
+  # skips the rest. stdin is closed so a stray prompt fails fast (EOF).
+  # bin resolves an argument via PATH, or by basename when the file is absent,
+  # so pass the full path only for binaries that already exist.
   step "bin ensure"
-  bin ensure </dev/null >/dev/null 2>&1 && ok "bin tools ensured" || warn "bin ensure failed (rate limit? rerun with a token)"
+  ensured=0
+  while IFS= read -r binpath; do
+    arg="${binpath//\$HOME/$HOME}"; arg="${arg//\$\{HOME\}/$HOME}"
+    [ -x "$arg" ] || arg="$(basename "$binpath")"
+    if out="$(bin ensure "$arg" </dev/null 2>&1)"; then
+      ensured=$((ensured + 1))
+    else
+      fail "bin ensure $(basename "$binpath"): ${out##*$'\n'}"
+    fi
+  done < <(jq -r '.bins | keys[]' "$binconf")
+  ok "bin tools ensured: $ensured"
 fi
 
 # --- tmux: gpakosz/.tmux (oh-my-tmux) base + your arush overlay -------------
@@ -97,4 +126,4 @@ else
   ok "yt-dlp present"
 fi
 
-ok "Phase cli complete"
+phase_done cli

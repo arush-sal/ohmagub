@@ -87,13 +87,34 @@ fi
 log "Extensions"
 # gnome-shell-extensions provides auto-move-windows; manager + gext to install the rest.
 apt_install gnome-shell-extensions gnome-shell-extension-manager pipx
+unset _gschemas   # invalidate gset's schema cache — auto-move-windows' schema just appeared
 pipx install gnome-extensions-cli >/dev/null 2>&1 || pipx upgrade gnome-extensions-cli >/dev/null 2>&1 || true
 export PATH="$HOME/.local/bin:$PATH"
 
-for uuid in "${OHMAGUB_GNOME_EXTENSIONS[@]}"; do
-  step "install $uuid"
-  gext install "$uuid" >/dev/null 2>&1 || warn "  no EGO build for $uuid on this GNOME yet — skipped"
-done
+# A pipx venv restored from another machine can point at a python that doesn't
+# exist here ("bad interpreter"); pipx still calls it "already installed".
+# Probe gext, and rebuild the venv on this python if it's dead.
+gext_ok=1
+if ! out="$(gext --version 2>&1)"; then
+  step "gext unusable (${out##*$'\n'}) — reinstalling on this python"
+  pipx install --force gnome-extensions-cli >/dev/null 2>&1 || true
+  hash -r
+  if ! out="$(gext --version 2>&1)"; then
+    fail "gext unusable after reinstall: ${out##*$'\n'}"
+    gext_ok=0
+  fi
+fi
+
+if [ "$gext_ok" = 1 ]; then
+  for uuid in "${OHMAGUB_GNOME_EXTENSIONS[@]}"; do
+    step "install $uuid"
+    # -F: write into ~/.local/share/gnome-shell/extensions directly. The default
+    # D-Bus backend needs a running session bus, which an SSH run doesn't have.
+    if ! out="$(gext -F install "$uuid" 2>&1 </dev/null)"; then
+      fail "gext install $uuid: ${out##*$'\n'}"
+    fi
+  done
+fi
 # enable everything we installed, plus the apt-shipped ones (auto-move-windows,
 # GPaste) — those are installed by phases 80/70 and only need enabling.
 for uuid in "${OHMAGUB_GNOME_EXTENSIONS[@]}" "${OHMAGUB_SYSTEM_EXTENSIONS[@]}"; do
@@ -147,7 +168,15 @@ autostart_add() { # autostart_add <desktop-id>
   done
   [ -n "$src" ] || { warn "autostart: $id not installed — skipped"; return 0; }
   mkdir -p "$HOME/.config/autostart"
-  cp -f "$src" "$HOME/.config/autostart/$id"
+  # A restored entry may be a symlink to the very file we'd copy (cp: same file).
+  if [ "$src" -ef "$HOME/.config/autostart/$id" ]; then
+    step "autostart: $id (already linked to $src)"
+    return 0
+  fi
+  if ! out="$(rm -f "$HOME/.config/autostart/$id" && cp -f "$src" "$HOME/.config/autostart/$id" 2>&1)"; then
+    fail "autostart: $id: ${out##*$'\n'}"
+    return 0
+  fi
   step "autostart: $id"
 }
 if [ "${#OHMAGUB_AUTOSTART_APPS[@]}" -gt 0 ] && is_desktop; then
@@ -158,12 +187,16 @@ fi
 # Tactile gap size (schema ships inside the extension).
 tactile_schema="$HOME/.local/share/gnome-shell/extensions/tactile@lundal.io/schemas"
 if [ -d "$tactile_schema" ]; then
-  gsettings --schemadir "$tactile_schema" set org.gnome.shell.extensions.tactile gap-size "${OHMAGUB_TILING_GAPS}" 2>/dev/null || true
+  if ! out="$(gsettings --schemadir "$tactile_schema" set org.gnome.shell.extensions.tactile gap-size "${OHMAGUB_TILING_GAPS}" 2>&1)"; then
+    fail "tactile gap-size: ${out##*$'\n'}"
+  fi
 fi
 # Space Bar: show workspace numbers, keep empty ones visible.
 spacebar_schema="$HOME/.local/share/gnome-shell/extensions/space-bar@luchrioh/schemas"
 if [ -d "$spacebar_schema" ]; then
-  gsettings --schemadir "$spacebar_schema" set org.gnome.shell.extensions.space-bar.behavior show-empty-workspaces true 2>/dev/null || true
+  if ! out="$(gsettings --schemadir "$spacebar_schema" set org.gnome.shell.extensions.space-bar.behavior show-empty-workspaces true 2>&1)"; then
+    fail "space-bar show-empty-workspaces: ${out##*$'\n'}"
+  fi
 fi
 
 # ===========================================================================
@@ -176,7 +209,9 @@ apt_install gnome-terminal
 unset _gschemas   # invalidate gset's schema cache — gnome-terminal just added one
 if [ -f "$REPO/gnome/gnome-terminal-profiles.dconf" ] && is_desktop; then
   step "loading your GNOME Terminal profile"
-  dconf load /org/gnome/terminal/legacy/profiles:/ < "$REPO/gnome/gnome-terminal-profiles.dconf"
+  if ! out="$(dconf load /org/gnome/terminal/legacy/profiles:/ < "$REPO/gnome/gnome-terminal-profiles.dconf" 2>&1)"; then
+    fail "dconf load terminal profile: ${out##*$'\n'}"
+  fi
   gset org.gnome.Terminal.Legacy.Settings default-show-menubar false
   # The dump carries `list` but no `default`, so gnome-terminal keeps opening
   # the stock profile and the custom-command/colors never apply. Point default
@@ -203,28 +238,30 @@ if [ "${OHMAGUB_ENABLE_RDP:-0}" = "1" ] && is_desktop; then
   mkdir -p "$rdp_dir"
   if [ ! -f "$rdp_dir/rdp-tls.crt" ] || [ ! -f "$rdp_dir/rdp-tls.key" ]; then
     step "generating self-signed RDP TLS cert (10y)"
-    (umask 077; openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=$(hostname)-rdp" \
-      -keyout "$rdp_dir/rdp-tls.key" -out "$rdp_dir/rdp-tls.crt" >/dev/null 2>&1) \
-      || warn "RDP: openssl cert generation failed"
+    if ! out="$(umask 077; openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=$(hostname)-rdp" \
+      -keyout "$rdp_dir/rdp-tls.key" -out "$rdp_dir/rdp-tls.crt" 2>&1)"; then
+      fail "RDP: openssl cert generation: ${out##*$'\n'}"
+    fi
     chmod 600 "$rdp_dir/rdp-tls.key" 2>/dev/null || true
   fi
   if [ -z "${OHMAGUB_RDP_USER:-}" ] || [ -z "${OHMAGUB_RDP_PASSWORD:-}" ]; then
     warn "RDP: set OHMAGUB_RDP_USER and OHMAGUB_RDP_PASSWORD in config.local.sh and rerun this phase — RDP left disabled"
   elif ! has grdctl; then
-    warn "RDP: grdctl not found"
-  elif grdctl rdp set-tls-cert "$rdp_dir/rdp-tls.crt" \
+    fail "RDP: grdctl not found after installing gnome-remote-desktop"
+  elif out="$({ grdctl rdp set-tls-cert "$rdp_dir/rdp-tls.crt" \
     && grdctl rdp set-tls-key "$rdp_dir/rdp-tls.key" \
     && grdctl rdp set-credentials "$OHMAGUB_RDP_USER" "$OHMAGUB_RDP_PASSWORD" \
     && grdctl rdp disable-view-only \
     && grdctl rdp enable \
-    && systemctl --user enable --now gnome-remote-desktop.service; then
+    && systemctl --user enable --now gnome-remote-desktop.service; } 2>&1)"; then
     ok "RDP enabled on :3389 (user $OHMAGUB_RDP_USER)"
     step "tunnel in with: ssh -L 3389:localhost:3389 $(hostname)   then RDP to localhost:3389"
     warn "gnome-remote-desktop listens on ALL interfaces — firewall 3389 yourself (ohmagub does not)"
   else
-    warn "RDP: grdctl/systemctl failed (needs a running GNOME session with a keyring; run this phase from a desktop login)"
+    # Never echo $out unscrubbed: it can't contain the password, but keep to the last line.
+    fail "RDP: grdctl/systemctl failed: ${out##*$'\n'} (needs a running GNOME session with a keyring; run this phase from a desktop login)"
   fi
 fi
 
-ok "Phase gnome complete"
 echo "${_c_dim}   LOG OUT and back in to activate extensions, workspace assignments, and keybindings.${_c_reset}"
+phase_done gnome

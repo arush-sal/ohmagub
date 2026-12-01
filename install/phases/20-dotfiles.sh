@@ -58,4 +58,4 @@ fi
 # here, and ohmagub's own clones use git_public (GIT_CONFIG_GLOBAL=/dev/null)
 # so the rest of the install stays credential-free on a fresh machine.
 
-ok "Phase dotfiles complete"
+phase_done dotfiles

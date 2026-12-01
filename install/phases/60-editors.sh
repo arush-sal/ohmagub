@@ -23,7 +23,7 @@ if [ -f "$HOME/.vimrc" ]; then
   # GIT_CONFIG_GLOBAL=/dev/null: Vundle git-clones each plugin from GitHub;
   # without this your .gitconfig insteadOf would force SSH (credentials).
   step "vim +PluginInstall"
-  GIT_CONFIG_GLOBAL=/dev/null vim +PluginInstall +qall! </dev/null >/dev/null 2>&1 || warn "vim PluginInstall had issues"
+  GIT_CONFIG_GLOBAL=/dev/null vim +PluginInstall +qall! </dev/null >/dev/null 2>&1 || fail "vim PluginInstall failed (exit $?)"
   if has go; then
     step "vim +GoInstallBinaries"
     GIT_CONFIG_GLOBAL=/dev/null vim +GoInstallBinaries +qall! </dev/null >/dev/null 2>&1 || warn "GoInstallBinaries skipped (vim-go not present?)"
@@ -37,7 +37,7 @@ fi
 if [ -f "$HOME/.vimrc" ]; then
   sudo cp "$HOME/.vimrc" /root/.vimrc
   sudo test -d /root/.vim/bundle/Vundle.vim || sudo env GIT_CONFIG_GLOBAL=/dev/null git clone --depth=1 https://github.com/VundleVim/Vundle.vim.git /root/.vim/bundle/Vundle.vim >/dev/null 2>&1
-  sudo env GIT_CONFIG_GLOBAL=/dev/null vim +PluginInstall +qall! </dev/null >/dev/null 2>&1 || warn "root vim PluginInstall had issues"
+  sudo env GIT_CONFIG_GLOBAL=/dev/null vim +PluginInstall +qall! </dev/null >/dev/null 2>&1 || fail "root vim PluginInstall failed (exit $?)"
   ok "root vim configured"
 fi
 
@@ -54,4 +54,4 @@ else
   ok "VS Code present"
 fi
 
-ok "Phase editors complete"
+phase_done editors

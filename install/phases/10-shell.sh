@@ -49,7 +49,8 @@ fi
 zsh_bin="$(command -v zsh)"
 if [ "${SHELL:-}" != "$zsh_bin" ]; then
   grep -qx "$zsh_bin" /etc/shells 2>/dev/null || echo "$zsh_bin" | sudo tee -a /etc/shells >/dev/null
-  sudo chsh -s "$zsh_bin" "$USER" && ok "login shell -> zsh (effective next login)" || warn "chsh failed"
+  if out="$(sudo chsh -s "$zsh_bin" "$USER" 2>&1)"; then ok "login shell -> zsh (effective next login)"
+  else fail "chsh failed: ${out##*$'\n'}"; fi
 fi
 
-ok "Phase shell complete"
+phase_done shell

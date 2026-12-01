@@ -28,12 +28,12 @@ read -rs -p "GitHub Gist token: " TOKEN; echo
 read -r -p "SSH private-key gist id (blank to skip): " SSH_GIST
 if [ -n "$SSH_GIST" ]; then
   mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
-  if curl -fsSL -H "authToken: $TOKEN" "$GIST_URL/$SSH_GIST/raw" -o "$HOME/.ssh/id_rsa"; then
+  if out="$(curl -fsSL -H "authToken: $TOKEN" "$GIST_URL/$SSH_GIST/raw" -o "$HOME/.ssh/id_rsa" 2>&1)"; then
     chmod 600 "$HOME/.ssh/id_rsa"
     curl -fsSL "https://github.com/${GH_USER}.keys" -o "$HOME/.ssh/id_rsa.pub" && chmod 644 "$HOME/.ssh/id_rsa.pub"
     ok "SSH key installed (~/.ssh/id_rsa 0600, id_rsa.pub 0644)"
   else
-    warn "SSH key fetch failed"
+    fail "SSH key fetch failed: ${out##*$'\n'}"
   fi
 fi
 
@@ -41,18 +41,19 @@ fi
 while true; do
   read -r -p "GPG key gist id to import (blank to stop): " GPG_GIST
   [ -n "$GPG_GIST" ] || break
-  if curl -fsSL -H "authToken: $TOKEN" "$GIST_URL/$GPG_GIST/raw" | gpg --batch --import; then
+  if out="$({ curl -fsSL -H "authToken: $TOKEN" "$GIST_URL/$GPG_GIST/raw" | gpg --batch --import; } 2>&1)"; then
     ok "GPG key imported"
   else
-    warn "GPG import failed for $GPG_GIST"
+    fail "GPG import failed for $GPG_GIST: ${out##*$'\n'}"
   fi
 done
 
 # --- GPG ownertrust ---------------------------------------------------------
 read -r -p "GPG ownertrust gist id (blank to skip): " TRUST_GIST
 if [ -n "$TRUST_GIST" ]; then
-  curl -fsSL -H "authToken: $TOKEN" "$GIST_URL/$TRUST_GIST/raw" | gpg --import-ownertrust && ok "ownertrust imported" || warn "ownertrust import failed"
+  if out="$({ curl -fsSL -H "authToken: $TOKEN" "$GIST_URL/$TRUST_GIST/raw" | gpg --import-ownertrust; } 2>&1)"; then ok "ownertrust imported"
+  else fail "ownertrust import failed: ${out##*$'\n'}"; fi
 fi
 
 unset TOKEN
-ok "Phase keys complete"
+phase_done keys

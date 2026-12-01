@@ -60,7 +60,7 @@ esac
 # --- yq (mikefarah) — apt's 'yq' is the wrong tool, so grab the binary ------
 if ! has yq; then
   install_bin "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_$(gh_arch)" yq \
-    && ok "yq installed" || warn "yq install failed"
+    && ok "yq installed" || fail "yq install failed"
 else
   ok "yq present"
 fi
@@ -72,7 +72,8 @@ printf 'LANG="en_US.UTF-8"\nLANGUAGE="en_US:en"\n' | sudo tee /etc/default/local
 
 # --- timezone + time sync ---------------------------------------------------
 if has timedatectl && [ -n "${OHMAGUB_TIMEZONE:-}" ]; then
-  sudo timedatectl set-timezone "$OHMAGUB_TIMEZONE" 2>/dev/null && ok "timezone -> $OHMAGUB_TIMEZONE" || warn "timezone set failed"
+  if out="$(sudo timedatectl set-timezone "$OHMAGUB_TIMEZONE" 2>&1)"; then ok "timezone -> $OHMAGUB_TIMEZONE"
+  else fail "timezone set failed: ${out##*$'\n'}"; fi
 fi
 sudo systemctl enable --now systemd-timesyncd >/dev/null 2>&1 || true
 
@@ -82,7 +83,7 @@ if [ -f /etc/default/grub ]; then
   sudo cp -n /etc/default/grub /etc/default/grub.ohmagub.bak 2>/dev/null || true
   sudo sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT=""/' /etc/default/grub
   grep -q '^GRUB_RECORDFAIL_TIMEOUT' /etc/default/grub || echo 'GRUB_RECORDFAIL_TIMEOUT=5' | sudo tee -a /etc/default/grub >/dev/null
-  sudo update-grub >/dev/null 2>&1 || sudo update-grub2 >/dev/null 2>&1 || warn "update-grub failed"
+  if ! out="$(sudo update-grub 2>&1 || sudo update-grub2 2>&1)"; then fail "update-grub failed: ${out##*$'\n'}"; fi
 fi
 
 # --- default terminal alternative (browser alt is set in phase 70) ----------
@@ -106,4 +107,4 @@ mkdir -p "$HOME/.local/bin"
 ln -sf "$OHMAGUB_PATH/bin/ohmagub" "$HOME/.local/bin/ohmagub"
 ok "ohmagub CLI linked -> /usr/local/bin/ohmagub"
 
-ok "Phase preflight complete"
+phase_done preflight

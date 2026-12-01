@@ -15,9 +15,28 @@ fi
 log()  { echo "${_c_blue}==>${_c_reset} $*"; }
 step() { echo "${_c_dim}  ->${_c_reset} $*"; }
 ok()   { echo "${_c_green}  OK${_c_reset} $*"; }
-warn() { echo "${_c_yellow}  ! ${_c_reset} $*" >&2; }
 err()  { echo "${_c_red}  x ${_c_reset} $*" >&2; }
 die()  { err "$*"; exit 1; }
+
+# ---------------------------------------------------------------------------
+# Outcome tracking. warn = advisory (optional thing skipped, action needed
+# later); fail = a step that should have worked and didn't. Both land in the
+# run's report file (one "LEVEL<TAB>phase<TAB>message" line each), which the
+# engine summarises at the end. A file, not a counter, so fail() inside a
+# subshell or pipeline still counts.
+# ---------------------------------------------------------------------------
+export OHMAGUB_REPORT="${OHMAGUB_REPORT:-$(mktemp -t ohmagub-report.XXXXXX)}"
+export OHMAGUB_PHASE="${OHMAGUB_PHASE:-$(basename "$0" .sh)}"
+_report() { printf '%s\t%s\t%s\n' "$1" "$OHMAGUB_PHASE" "$2" >> "$OHMAGUB_REPORT" 2>/dev/null || true; }
+warn() { echo "${_c_yellow}  ! ${_c_reset} $*" >&2; _report WARN "$*"; }
+fail() { echo "${_c_red}  x ${_c_reset} $*" >&2; _report FAIL "$*"; }
+phase_fails() { grep -c "^FAIL"$'\t'"$OHMAGUB_PHASE"$'\t' "$OHMAGUB_REPORT" 2>/dev/null || true; }
+# End every phase with this: exits 1 when any step of the phase called fail().
+phase_done() { # phase_done <label>
+  local n; n="$(phase_fails)"
+  if [ "${n:-0}" -gt 0 ]; then err "Phase $1: $n step(s) FAILED"; exit 1; fi
+  ok "Phase $1 complete"
+}
 
 # ---------------------------------------------------------------------------
 # Predicates
@@ -36,7 +55,9 @@ user_home()    { echo "$HOME"; }
 ensure_sudo() {
   [ "${OHMAGUB_SUDO_READY:-}" = "1" ] && return 0
   [ "$(id -u)" -eq 0 ] && die "Run ohmagub as your normal user, not root — it uses sudo where needed."
-  if ! sudo -v; then die "ohmagub needs sudo to install packages."; fi
+  # `sudo -n true` first: with a NOPASSWD rule plus `%sudo ALL` (verifypw=all
+  # default) `sudo -v` still demands a password, but -n true does not.
+  sudo -n true 2>/dev/null || sudo -v || die "ohmagub needs sudo to install packages."
   # Refresh the timestamp until the top-level shell exits.
   ( while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) >/dev/null 2>&1 &
   export OHMAGUB_SUDO_READY=1
@@ -135,7 +156,7 @@ install_release_deb() {
     install_deb "$url"
     ok "$name installed"
   else
-    warn "$name: could not resolve a .deb (/$pat/ unmatched — API rate-limited and no tag matched the template?)"
+    fail "$name: could not resolve a .deb (/$pat/ unmatched — API rate-limited and no tag matched the template?)"
   fi
 }
 
@@ -147,6 +168,14 @@ export GIT_TERMINAL_PROMPT=0
 export GIT_NO_GLOBAL="GIT_CONFIG_GLOBAL=/dev/null"
 git_public() { GIT_CONFIG_GLOBAL=/dev/null git "$@"; }
 
+# Over SSH / TTY-less runs DBUS_SESSION_BUS_ADDRESS is often unset. GLib tools
+# find $XDG_RUNTIME_DIR/bus on their own, but notify-send/dbus-send-based tools
+# (and runs where XDG_RUNTIME_DIR is unset) don't. Export the user's bus
+# socket explicitly when it exists.
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "/run/user/$(id -u)/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+fi
+
 # ---------------------------------------------------------------------------
 # GNOME helpers (no-op off-desktop)
 # ---------------------------------------------------------------------------
@@ -156,7 +185,7 @@ gset() {
   is_desktop || return 0
   [ -n "${_gschemas:-}" ] || _gschemas=" $(gsettings list-schemas 2>/dev/null | tr '\n' ' ') "
   case "$_gschemas" in
-    *" $1 "*) gsettings set "$1" "$2" "$3" 2>/dev/null || warn "gsettings $1 $2 failed" ;;
+    *" $1 "*) local out; out="$(gsettings set "$1" "$2" "$3" 2>&1)" || fail "gsettings $1 $2: ${out##*$'\n'}" ;;
     *) step "skip (schema not present): $1" ;;
   esac
 }
@@ -175,7 +204,7 @@ ext_enable() { # ext_enable <uuid>
   [ "$cur" = "[]" ] && cur="['$1']" || cur="${cur%]}, '$1']"
   gsettings set org.gnome.shell enabled-extensions "$cur" 2>/dev/null \
     && step "enabled $1 (via enabled-extensions)" \
-    || warn "could not enable $1"
+    || fail "could not enable $1"
 }
 
 # ---------------------------------------------------------------------------

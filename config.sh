@@ -52,6 +52,14 @@ export OHMAGUB_INSTALL_RTK=1            # rtk (rtk-ai/rtk release -> /usr/local/
 # still needs the GitHub API, so a direct-download fallback is kept regardless.
 export OHMAGUB_BIN_INTERACTIVE="${OHMAGUB_BIN_INTERACTIVE:-0}"
 
+# Release asset to force per `bin` binary (basename -> exact asset name), written
+# to ~/.bin/config.json before `bin ensure`. Without it, a stale/empty
+# selected_asset makes bin open an interactive picker (k9s ships both a
+# .tar.gz and an .apk for linux/amd64) and ensure dies on EOF without a TTY.
+declare -gA OHMAGUB_BIN_ASSETS=(
+  [k9s]="k9s_Linux_$(declare -F gh_arch >/dev/null && gh_arch || echo amd64).tar.gz"   # gh_arch lives in lib/helpers.sh
+)
+
 # Kubernetes tooling to install.
 OHMAGUB_K8S_TOOLS=( kubectl helm kubectx kubens k9s kind )
 
@@ -67,6 +75,11 @@ OHMAGUB_GH_EXTENSIONS=(
 )
 
 # --- desktop apps (phase 70) ------------------------------------------------
+# chiaki-ng pin. These MIRROR gt7-dealership's scripts/valuation/setup.sh
+# (CH_VER / CH_SHA / CH_SIZE) — bump them together with that repo.
+OHMAGUB_CHIAKI_VERSION="${OHMAGUB_CHIAKI_VERSION:-v1.10.0}"
+OHMAGUB_CHIAKI_SHA256="${OHMAGUB_CHIAKI_SHA256:-cac42c21a19a111f2f0729bb9eef7d3878c6d2a4f06e017d383aff2aba719fd3}"
+OHMAGUB_CHIAKI_SIZE="${OHMAGUB_CHIAKI_SIZE:-170043896}"
 OHMAGUB_DESKTOP_APPS=(
   chrome slack vlc deluge tilda gpaste localsend obsidian gnome-tweaks tailscale
   claude-desktop telegram wireshark chiaki-ng

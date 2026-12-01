@@ -50,4 +50,4 @@ else
   warn "no user systemd session here — from your desktop run: systemctl --user enable --now ohmagub-dotfiles-watch"
 fi
 
-ok "Phase dotfiles-watch complete"
+phase_done dotfiles-watch

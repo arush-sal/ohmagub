@@ -23,10 +23,18 @@ for flag in $(grep -oE '^export OHMAGUB_INSTALL_[A-Z_]+' config.sh | sed 's/^exp
   grep -q "$flag" install/phases/*.sh || bad "$flag is never read by a phase"
 done
 
-# 4. shellcheck errors (warnings tolerated: the scripts predate this check)
+# 4. every phase reports its outcome through phase_done (non-zero on fail())
+for f in install/phases/*.sh; do
+  grep -q '^phase_done ' "$f" || bad "$f does not end with phase_done"
+done
+
+# 5. shellcheck errors (warnings tolerated: the scripts predate this check)
 if command -v shellcheck >/dev/null; then
   shellcheck -S error -x lib/*.sh install/phases/*.sh ./*.sh || bad "shellcheck"
 fi
+
+# 6. behavioural engine tests
+bash tests/engine_test.sh || bad "engine tests"
 
 [ "$fail" = 0 ] && echo "all checks passed"
 exit "$fail"

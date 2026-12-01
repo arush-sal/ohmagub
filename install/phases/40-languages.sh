@@ -14,7 +14,7 @@ ensure_sudo
 # --- Go (longsleep/golang-backports PPA) -----------------------------------
 if ! has go; then
   step "adding ppa:longsleep/golang-backports"
-  sudo add-apt-repository -y ppa:longsleep/golang-backports >/dev/null 2>&1 || warn "add-apt-repository (golang) failed"
+  if ! out="$(sudo add-apt-repository -y ppa:longsleep/golang-backports 2>&1)"; then fail "add-apt-repository (golang) failed: ${out##*$'\n'}"; fi
   apt_dirty
   apt_install golang-go golang-doc golang-golang-x-tools
   ok "Go installed ($(go version 2>/dev/null || echo present))"
@@ -36,11 +36,11 @@ if [ -s "$NVM_DIR/nvm.sh" ]; then
   # shellcheck disable=SC1091
   . "$NVM_DIR/nvm.sh"
   step "nvm install ${OHMAGUB_NODE_VERSION}"
-  nvm install "${OHMAGUB_NODE_VERSION}" >/dev/null 2>&1 || warn "nvm install ${OHMAGUB_NODE_VERSION} failed"
+  if ! out="$(nvm install "${OHMAGUB_NODE_VERSION}" 2>&1)"; then fail "nvm install ${OHMAGUB_NODE_VERSION} failed: ${out##*$'\n'}"; fi
   nvm alias default "${OHMAGUB_NODE_VERSION}" >/dev/null 2>&1 || true
   ok "Node ready ($(node --version 2>/dev/null || echo '?')), npm $(npm --version 2>/dev/null || echo '?')"
 else
-  warn "nvm not available — skipping Node"
+  fail "nvm not available — Node not installed"
 fi
 
 # --- uv / bun / uv tools ----------------------------------------------------
@@ -51,7 +51,8 @@ export PATH="$HOME/.local/bin:$PATH"
 if [ "${OHMAGUB_INSTALL_UV:-1}" = "1" ]; then
   if [ ! -x "$HOME/.local/bin/uv" ]; then
     step "installing uv"
-    curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 && ok "uv installed" || warn "uv install failed"
+    if out="$({ curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; } 2>&1)"; then ok "uv installed"
+    else fail "uv install failed: ${out##*$'\n'}"; fi
   else
     ok "uv present"
   fi
@@ -60,14 +61,18 @@ if [ "${OHMAGUB_INSTALL_UV:-1}" = "1" ]; then
       # uv tool puts entry points in ~/.local/bin (piping `uv tool list` into
       # grep -q would SIGPIPE under pipefail and misreport "missing").
       if [ -x "$HOME/.local/bin/$t" ]; then ok "uv tool $t present"
-      else step "uv tool install $t"; uv tool install "$t" >/dev/null 2>&1 || warn "uv tool $t failed"; fi
+      else
+        step "uv tool install $t"
+        if ! out="$(uv tool install "$t" 2>&1)"; then fail "uv tool $t failed: ${out##*$'\n'}"; fi
+      fi
     done
   fi
 fi
 if [ "${OHMAGUB_INSTALL_BUN:-1}" = "1" ]; then
   if [ ! -x "$HOME/.bun/bin/bun" ]; then
     step "installing bun"
-    curl -fsSL https://bun.sh/install | SHELL=/bin/sh bash >/dev/null 2>&1 && ok "bun installed" || warn "bun install failed (needs unzip)"
+    if out="$({ curl -fsSL https://bun.sh/install | SHELL=/bin/sh bash; } 2>&1)"; then ok "bun installed"
+    else fail "bun install failed (needs unzip): ${out##*$'\n'}"; fi
   else
     ok "bun present"
   fi
@@ -77,4 +82,4 @@ fi
 apt_install python3 python3-pip python3-venv python-is-python3
 ok "Python ready ($(python3 --version 2>/dev/null))"
 
-ok "Phase languages complete"
+phase_done languages

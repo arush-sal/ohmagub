@@ -34,10 +34,10 @@ install_app() {
         step "Slack (snap)"
         # Fresh VMs: snapd may still be seeding — installs fail until it's ready.
         sudo snap wait system seed.loaded 2>/dev/null || true
-        if sudo snap install slack; then           # NOT silenced: show real errors
+        if out="$(sudo snap install slack 2>&1)"; then
           ok "slack installed"
         else
-          warn "slack snap failed (see error above) — retry later with: sudo snap install slack"
+          fail "slack snap install: ${out##*$'\n'} (retry: sudo snap install slack)"
         fi
       else
         warn "snapd not available — skipping slack"
@@ -76,10 +76,10 @@ install_app() {
       # the daemon. Not logged in until you run `sudo tailscale up`.
       if ! has tailscale; then
         step "Tailscale"
-        if curl -fsSL https://tailscale.com/install.sh | sh >/dev/null 2>&1; then
+        if out="$(curl -fsSL https://tailscale.com/install.sh | sh 2>&1)"; then
           ok "tailscale installed — run 'sudo tailscale up' to join your tailnet"
         else
-          warn "tailscale install failed (no repo for this release yet?) — see https://tailscale.com/download/linux"
+          fail "tailscale install: ${out##*$'\n'} (see https://tailscale.com/download/linux)"
         fi
       else
         ok "tailscale present"
@@ -95,13 +95,13 @@ install_app() {
       if ! is_installed claude-desktop; then
         step "Claude Desktop"
         # Official apt repo (amd64+arm64). Key is ASCII-armored; apt reads .asc directly.
-        if sudo curl -fsSL -o /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc; then
+        if out="$(sudo curl -fsSL -o /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc 2>&1)"; then
           echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
             | sudo tee /etc/apt/sources.list.d/claude-desktop.list >/dev/null
           apt_dirty
-          apt_install claude-desktop || warn "claude-desktop apt install failed"
+          if ! out="$(apt_install claude-desktop 2>&1)"; then fail "claude-desktop apt install: ${out##*$'\n'}"; fi
         else
-          warn "claude-desktop: could not fetch the repo key"
+          fail "claude-desktop: could not fetch the repo key: ${out##*$'\n'}"
         fi
       else ok "claude-desktop present"; fi
       ;;
@@ -111,10 +111,10 @@ install_app() {
       elif has snap; then
         step "Telegram (snap)"
         sudo snap wait system seed.loaded 2>/dev/null || true
-        if sudo snap install telegram-desktop; then
+        if out="$(sudo snap install telegram-desktop 2>&1)"; then
           ok "telegram installed"
         else
-          warn "telegram snap failed (see error above) — retry later with: sudo snap install telegram-desktop"
+          fail "telegram snap install: ${out##*$'\n'} (retry: sudo snap install telegram-desktop)"
         fi
       else
         warn "snapd not available — skipping telegram"
@@ -131,41 +131,56 @@ install_app() {
       ok "wireshark"
       ;;
     chiaki-ng)
-      # Extracted AppImage (no FUSE needed) + wrapper preferring bundled libs.
-      chiaki_dir="$HOME/Applications/chiaki-ng"
-      if [ -x "$chiaki_dir/squashfs-root/AppRun" ]; then
-        ok "chiaki-ng present"
-      elif [ "$(uname -m)" != "x86_64" ]; then
+      # Pinned to gt7-dealership's version (config.sh). Extracted AppImage (no
+      # FUSE needed) + wrapper preferring bundled libs.
+      if [ "$(uname -m)" != "x86_64" ]; then
         warn "chiaki-ng: AppImage install is x86_64 only (this is $(uname -m))"
       else
-        step "chiaki-ng (AppImage)"
-        chiaki_url=""
-        # Skip weekly-canary-* tags; probe each release tag for the asset.
-        for tag in $(gh_release_tags streetpea/chiaki-ng | grep '^v' || true); do
-          cand="https://github.com/streetpea/chiaki-ng/releases/download/$tag/chiaki-ng.AppImage_x86_64"
-          curl -fsIL -o /dev/null "$cand" 2>/dev/null && { chiaki_url="$cand"; break; }
-        done
-        mkdir -p "$chiaki_dir" "$HOME/.local/bin"
-        if [ -z "$chiaki_url" ]; then
-          warn "chiaki-ng: no release with an x86_64 AppImage found"
-        elif ! fetch "$chiaki_url" "$chiaki_dir/chiaki-ng.AppImage"; then
-          warn "chiaki-ng: download failed"
-        else
-          chmod +x "$chiaki_dir/chiaki-ng.AppImage"
-          if (cd "$chiaki_dir" && ./chiaki-ng.AppImage --appimage-extract >/dev/null); then
-            cat > "$HOME/.local/bin/chiaki-ng" <<'WRAP'
-#!/bin/sh
-# chiaki-ng (extracted AppImage). Prefer the bundled libs: on Ubuntu 26.04
+        chiaki_dir="$HOME/Applications/chiaki-ng"
+        chiaki_img="$chiaki_dir/chiaki-ng.AppImage"
+        chiaki_wrap="$HOME/.local/bin/chiaki-ng"
+        chiaki_url="https://github.com/chiaki-ng/chiaki-ng/releases/download/$OHMAGUB_CHIAKI_VERSION/chiaki-ng.AppImage_x86_64"
+        # Wrapper body is compared byte-for-byte by gt7-dealership: keep identical.
+        chiaki_body='#!/bin/sh
+# chiaki-ng @VER@ (extracted AppImage). Prefer the bundled libs: on Ubuntu 26.04
 # the system libSDL3 3.4.2 needs libxkbcommon >= 1.10, but the bundled (older)
 # libxkbcommon wins, so SDL3 fails to load ("Failed loading SDL3 library").
 R="$HOME/Applications/chiaki-ng/squashfs-root"
 export LD_LIBRARY_PATH="$R/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$R/AppRun" "$@"
-WRAP
-            chmod +x "$HOME/.local/bin/chiaki-ng"
-            ok "chiaki-ng installed -> ~/.local/bin/chiaki-ng"
-          else
-            warn "chiaki-ng: AppImage extraction failed"
+exec "$R/AppRun" "$@"'
+        chiaki_body="${chiaki_body//@VER@/$OHMAGUB_CHIAKI_VERSION}"
+        chiaki_img_ok() { [ -f "$1" ] && [ "$(stat -c %s "$1")" = "$OHMAGUB_CHIAKI_SIZE" ] \
+          && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$OHMAGUB_CHIAKI_SHA256" ]; }
+
+        if chiaki_img_ok "$chiaki_img" && [ -x "$chiaki_dir/squashfs-root/AppRun" ] \
+           && [ -x "$chiaki_wrap" ] && [ "$(cat "$chiaki_wrap")" = "$chiaki_body" ]; then
+          ok "chiaki-ng $OHMAGUB_CHIAKI_VERSION present"
+        else
+          step "chiaki-ng $OHMAGUB_CHIAKI_VERSION (AppImage)"
+          mkdir -p "$chiaki_dir" "$HOME/.local/bin"
+          if ! chiaki_img_ok "$chiaki_img"; then
+            if ! out="$(curl -fL --retry 3 -sS -o "$chiaki_img.part" "$chiaki_url" 2>&1)"; then
+              fail "chiaki-ng: download failed: ${out##*$'\n'}"
+              rm -f "$chiaki_img.part"
+            elif ! chiaki_img_ok "$chiaki_img.part"; then
+              fail "chiaki-ng: download does not match pinned size $OHMAGUB_CHIAKI_SIZE / sha256 $OHMAGUB_CHIAKI_SHA256; not installed"
+              rm -f "$chiaki_img.part"
+            else
+              mv "$chiaki_img.part" "$chiaki_img" && chmod +x "$chiaki_img"
+              rm -rf "$chiaki_dir/squashfs-root"
+            fi
+          fi
+          if chiaki_img_ok "$chiaki_img"; then
+            if [ ! -x "$chiaki_dir/squashfs-root/AppRun" ]; then
+              rm -rf "$chiaki_dir/squashfs-root"
+              if ! out="$(cd "$chiaki_dir" && ./chiaki-ng.AppImage --appimage-extract 2>&1 >/dev/null)"; then
+                fail "chiaki-ng: AppImage extraction failed: ${out##*$'\n'}"
+              fi
+            fi
+            if [ -x "$chiaki_dir/squashfs-root/AppRun" ]; then
+              printf '%s\n' "$chiaki_body" > "$chiaki_wrap" && chmod +x "$chiaki_wrap" \
+                && ok "chiaki-ng $OHMAGUB_CHIAKI_VERSION installed -> ~/.local/bin/chiaki-ng"
+            fi
           fi
         fi
       fi
@@ -191,12 +206,12 @@ else
   # XDG font dir; ~/.fonts still works but fontconfig 2.15 treats it as legacy.
   fontdir="$HOME/.local/share/fonts"
   tmp="$(mktemp -d)"
-  if ! fetch "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.zip" "$tmp/FiraCode.zip"; then
-    warn "FiraCode Nerd Font: download failed (offline? GitHub unreachable?)"
+  if ! out="$(curl -fsSL -S -o "$tmp/FiraCode.zip" "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.zip" 2>&1)"; then
+    fail "FiraCode Nerd Font: download failed: ${out##*$'\n'}"
   elif ! has unzip; then
-    warn "FiraCode Nerd Font: unzip missing — run phase 00 first"
+    fail "FiraCode Nerd Font: unzip missing — run phase 00 first"
   elif ! unzip_out="$(unzip -o "$tmp/FiraCode.zip" -d "$tmp/FiraCode" 2>&1)"; then
-    warn "FiraCode Nerd Font: unzip failed — ${unzip_out##*$'\n'}"
+    fail "FiraCode Nerd Font: unzip failed — ${unzip_out##*$'\n'}"
   else
     mkdir -p "$fontdir"
     # v3 asset names are FiraCodeNerdFont*-*.ttf; older ones were FiraCode*.ttf.
@@ -211,14 +226,14 @@ else
       warn "fc-cache reported a problem (fonts may still be fine): ${fc_out##*$'\n'}"
     fi
     if [ "${#faces[@]}" -eq 0 ]; then
-      warn "FiraCode Nerd Font: no Fira*.ttf inside the zip — asset layout changed upstream"
+      fail "FiraCode Nerd Font: no Fira*.ttf inside the zip — asset layout changed upstream"
     elif have_nerd_font; then
       ok "FiraCode Nerd Font installed (${#faces[@]} faces -> $fontdir)"
     else
-      warn "FiraCode Nerd Font: copied ${#faces[@]} faces to $fontdir but fontconfig can't see them yet"
+      fail "FiraCode Nerd Font: copied ${#faces[@]} faces to $fontdir but fontconfig can't see them yet"
     fi
   fi
   rm -rf "$tmp"
 fi
 
-ok "Phase apps complete"
+phase_done apps

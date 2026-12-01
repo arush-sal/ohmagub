@@ -122,6 +122,11 @@ workspaces 1/2/3. The dock/dash pins the same five apps in workspace order
 - Cross-release safe: apt packages absent from your release (24.04 and 26.04
   ship different sets) are warned about and skipped, not fatal.
 - Idempotent — re-running skips what's present.
+- Failures are loud: a step that fails makes its phase exit non-zero, every
+  run ends with a summary of each failed step and warning, and a desktop
+  notification fires (also for SSH runs, via the user's session bus). The
+  full output is kept in `~/.local/state/ohmagub/last-run.log`, the
+  failed/warned steps in `last-run.report` next to it.
 - Secrets never touch the repo; `ohmagub phase keys` is opt-in and interactive.
 - Built on Windows; **test in an Ubuntu VM first** before your daily driver.
 

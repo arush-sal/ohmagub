@@ -61,7 +61,9 @@ fi
 
 # helm — bin, fallback to get-helm-3.
 if want helm && ! has helm; then
-  bin_try github.com/helm/helm || curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash >/dev/null 2>&1 || warn "helm install failed"
+  bin_try github.com/helm/helm \
+    || { out="$({ curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash; } 2>&1)" \
+         || fail "helm install failed: ${out##*$'\n'}"; }
   has helm && ok "helm installed"
 fi
 
@@ -70,12 +72,13 @@ if want kubectx && ! has kubectx; then
   bin_try github.com/ahmetb/kubectx \
     || install_bin https://raw.githubusercontent.com/ahmetb/kubectx/master/kubectx kubectx \
     || true
-  has kubectx && ok "kubectx installed" || warn "kubectx install failed"
+  has kubectx && ok "kubectx installed" || fail "kubectx install failed"
 fi
 
 # kubens — direct raw script (bin installs only one binary from the kubectx repo).
 if want kubens && ! has kubens; then
-  install_bin https://raw.githubusercontent.com/ahmetb/kubectx/master/kubens kubens && ok "kubens installed"
+  install_bin https://raw.githubusercontent.com/ahmetb/kubectx/master/kubens kubens \
+    && ok "kubens installed" || fail "kubens install failed"
 fi
 
 # k9s — bin, then the official .deb (bin can't pick among k9s's apk/deb/rpm/
@@ -84,7 +87,7 @@ if want k9s && ! has k9s; then
   bin_try github.com/derailed/k9s \
     || install_deb "https://github.com/derailed/k9s/releases/latest/download/k9s_linux_$(gh_arch).deb" \
     || true
-  has k9s && ok "k9s installed" || warn "k9s install failed (bin + .deb)"
+  has k9s && ok "k9s installed" || fail "k9s install failed (bin + .deb)"
 fi
 
 # kind — bin, then the direct binary (latest/download, no API — dodges rate limits).
@@ -92,7 +95,7 @@ if want kind && ! has kind; then
   bin_try github.com/kubernetes-sigs/kind \
     || install_bin "https://github.com/kubernetes-sigs/kind/releases/latest/download/kind-linux-$(gh_arch)" kind \
     || true
-  has kind && ok "kind installed" || warn "kind install failed (bin + direct)"
+  has kind && ok "kind installed" || fail "kind install failed (bin + direct)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -132,7 +135,8 @@ fi
 if [ "${OHMAGUB_INSTALL_CLAUDE_CODE:-1}" = "1" ]; then
   if [ ! -x "$HOME/.local/bin/claude" ]; then
     step "installing Claude Code (native)"
-    curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1 && ok "Claude Code installed" || warn "Claude Code install failed"
+    if out="$({ curl -fsSL https://claude.ai/install.sh | bash; } 2>&1)"; then ok "Claude Code installed"
+    else fail "Claude Code install failed: ${out##*$'\n'}"; fi
   else
     ok "claude present"
   fi
@@ -150,7 +154,7 @@ if [ "${OHMAGUB_INSTALL_AWS:-1}" = "1" ] && ! has aws; then
   ( cd "$tmp" \
     && fetch "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" awscli.zip \
     && unzip -q awscli.zip && sudo ./aws/install >/dev/null ) \
-    && ok "AWS CLI installed" || warn "AWS CLI install failed"
+    && ok "AWS CLI installed" || fail "AWS CLI install failed"
   rm -rf "$tmp"
 fi
 
@@ -169,7 +173,7 @@ if [ "${OHMAGUB_INSTALL_TERRAFORM:-1}" = "1" ] && ! has terraform; then
       | sudo tee /etc/apt/sources.list.d/hashicorp.list >/dev/null
     apt_dirty; apt_install terraform && ok "terraform installed"
   else
-    warn "terraform: couldn't fetch HashiCorp key"
+    fail "terraform: couldn't fetch HashiCorp key"
   fi
 fi
 
@@ -183,7 +187,7 @@ if [ "${OHMAGUB_INSTALL_RTK:-1}" = "1" ] && ! has rtk; then
   tmp="$(mktemp -d)"
   fetch "https://github.com/rtk-ai/rtk/releases/latest/download/rtk-$tgt.tar.gz" "$tmp/rtk.tgz" \
     && tar -xzf "$tmp/rtk.tgz" -C "$tmp" rtk && sudo install -m 0755 "$tmp/rtk" /usr/local/bin/rtk \
-    && ok "rtk installed" || warn "rtk install failed"
+    && ok "rtk installed" || fail "rtk install failed"
   rm -rf "$tmp"
 fi
 
@@ -195,10 +199,12 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
 if [ "${OHMAGUB_INSTALL_CODEX:-1}" = "1" ] && ! has codex; then
   if has npm; then
-    step "npm i -g @openai/codex"; npm install -g @openai/codex >/dev/null 2>&1 && ok "Codex CLI installed" || warn "Codex CLI install failed"
+    step "npm i -g @openai/codex"
+    if out="$(npm install -g @openai/codex 2>&1)"; then ok "Codex CLI installed"
+    else fail "Codex CLI install failed: ${out##*$'\n'}"; fi
   else
-    warn "npm not found (run phase 40 first) — skipping Codex CLI"
+    fail "npm not found (run phase 40 first) — Codex CLI not installed"
   fi
 fi
 
-ok "Phase dev complete"
+phase_done dev
